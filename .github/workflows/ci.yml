@@ -1,0 +1,55 @@
+# Roda a cada push e pull request: formatação, lint, testes com um Postgres de verdade,
+# fuzzing curto da validação de URL, busca de vulnerabilidades e o build da imagem Docker.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: atalho
+          POSTGRES_PASSWORD: atalho
+          POSTGRES_DB: atalho
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U atalho -d atalho"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      ATALHO_BANCO_TESTE: postgres://atalho:atalho@localhost:5432/atalho?sslmode=disable
+    steps:
+      # Cada action fica presa a um commit (SHA): uma tag como v7 pode ser movida para outro código
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x" # a correção mais nova da 1.27, com as falhas da biblioteca padrão já resolvidas
+      - name: Formatação
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Testes, com detector de condição de corrida
+        run: go test -race ./...
+      - name: Fuzzing da validação de URL
+        run: go test -run '^$' -fuzz FuzzValidarURL -fuzztime 30s ./internal/links
+      - name: Vulnerabilidades conhecidas
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  docker:
+    name: Imagem Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t atalho .

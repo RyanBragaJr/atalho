@@ -1,0 +1,33 @@
+# Sobe o banco e o atalho. As portas abrem só em 127.0.0.1: nada fica exposto na rede.
+services:
+  db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: atalho
+      POSTGRES_PASSWORD: atalho # senha de desenvolvimento: o banco só aceita conexões desta máquina
+      POSTGRES_DB: atalho
+    ports:
+      - "127.0.0.1:5442:5432"
+    volumes:
+      - dados:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atalho", "-d", "atalho"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  app:
+    build: .
+    environment:
+      ATALHO_BANCO: postgres://atalho:atalho@db:5432/atalho?sslmode=disable
+      ATALHO_URL_BASE: http://127.0.0.1:8092
+    ports:
+      - "127.0.0.1:8092:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    restart: unless-stopped
+
+volumes:
+  dados:

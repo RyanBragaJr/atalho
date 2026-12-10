@@ -1,0 +1,7 @@
+# binários gerados pelo go build
+/atalho
+/atalho.exe
+*.test
+
+# configurações locais com segredos
+.env
