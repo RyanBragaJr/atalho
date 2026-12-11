@@ -146,7 +146,7 @@ export function Painel({ codigo }: { codigo: string }) {
 
       <p className="creditos">
         Países e estados: <a href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a> (CC BY 4.0).
-        O IP serve só para achar o lugar e é descartado em seguida.
+        O IP nunca é gravado: serve só para achar o lugar e para o limite de pedidos, e fica apenas na memória.
       </p>
     </>
   );
