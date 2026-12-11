@@ -8,3 +8,8 @@
 
 # banco da DB-IP (120 MB), baixado com go run ./cmd/geoip
 /dados/
+
+# interface: dependências e build (o .gitkeep fica, para o go:embed achar a pasta)
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep

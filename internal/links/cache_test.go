@@ -32,7 +32,7 @@ func TestCacheLembraQueNaoExisteAteSerCriado(t *testing.T) {
 		t.Errorf("%d consultas ao banco, esperado 1", repo.buscas)
 	}
 
-	if err := cache.Criar(t.Context(), "abc", "https://exemplo.com", nil); err != nil {
+	if err := cache.Criar(t.Context(), "abc", "https://exemplo.com", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cache.Buscar(t.Context(), "abc"); err != nil {
@@ -51,5 +51,20 @@ func TestCacheNaoGuardaErroDoBanco(t *testing.T) {
 	repo.falha = nil
 	if _, err := cache.Buscar(t.Context(), "abc"); err != nil {
 		t.Errorf("o banco voltou, mas o cache repetiu o erro: %v", err)
+	}
+}
+
+func TestCacheEsqueceLinkDesativado(t *testing.T) {
+	repo := novoRepoFalso()
+	repo.links["abc"] = "https://exemplo.com"
+	cache := ComCache(repo)
+	if _, err := cache.Buscar(t.Context(), "abc"); err != nil { // agora o link está no cache
+		t.Fatal(err)
+	}
+	if err := cache.Desativar(t.Context(), "abc"); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := cache.Buscar(t.Context(), "abc"); err != nil || !link.Desativado {
+		t.Errorf("depois de desativar: %+v, %v; o cache seguia com a cópia antiga", link, err)
 	}
 }

@@ -38,7 +38,7 @@ func linkDeTeste(tb testing.TB) (RepositorioPostgres, Link, string) {
 		tb.Fatal(err)
 	}
 	repo := NovoRepositorio(pool)
-	if err := repo.Criar(tb.Context(), codigo, "https://www.fiap.com.br", tokenHashDeTeste); err != nil {
+	if err := repo.Criar(tb.Context(), codigo, "https://www.fiap.com.br", tokenHashDeTeste, nil); err != nil {
 		tb.Fatalf("criar: %v", err)
 	}
 	tb.Cleanup(func() { // roda antes do pool.Close, porque as limpezas rodam de trás para frente
@@ -57,7 +57,7 @@ func TestRepositorioPostgres(t *testing.T) {
 	repo, link, codigo := linkDeTeste(t)
 	ctx := t.Context()
 
-	if err := repo.Criar(ctx, codigo, "https://outro.com", nil); !errors.Is(err, ErrCodigoExiste) {
+	if err := repo.Criar(ctx, codigo, "https://outro.com", nil, nil); !errors.Is(err, ErrCodigoExiste) {
 		t.Errorf("criar código repetido: erro %v, esperado ErrCodigoExiste", err)
 	}
 	if link.Destino != "https://www.fiap.com.br" || link.ID == 0 || !bytes.Equal(link.TokenHash, tokenHashDeTeste) {
@@ -65,6 +65,29 @@ func TestRepositorioPostgres(t *testing.T) {
 	}
 	if _, err := repo.Buscar(ctx, "inexistente"); !errors.Is(err, ErrNaoEncontrado) {
 		t.Errorf("buscar inexistente: erro %v, esperado ErrNaoEncontrado", err)
+	}
+	if link.CriadoEm.IsZero() || link.ExpiraEm != nil || link.Desativado {
+		t.Errorf("link novo: criado em %v, expira em %v, desativado %v", link.CriadoEm, link.ExpiraEm, link.Desativado)
+	}
+
+	if err := repo.Desativar(ctx, codigo); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := repo.Buscar(ctx, codigo); err != nil || !link.Desativado {
+		t.Errorf("depois de desativar: %+v, %v", link, err)
+	}
+
+	expira := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	outro := codigo[:TamanhoCodigo-1] + "x"
+	if outro == codigo {
+		outro = codigo[:TamanhoCodigo-1] + "y"
+	}
+	if err := repo.Criar(ctx, outro, "https://outro.com", nil, &expira); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = repo.pool.Exec(context.Background(), `DELETE FROM links WHERE codigo = $1`, outro) })
+	if link, err := repo.Buscar(ctx, outro); err != nil || link.ExpiraEm == nil || !link.ExpiraEm.Equal(expira) {
+		t.Errorf("validade: %+v, %v; esperado expirar em %v", link, err, expira)
 	}
 }
 
@@ -135,7 +158,7 @@ func BenchmarkRedirecionar(b *testing.B) {
 		repo Repositorio
 	}{{"sem cache", repo}, {"com cache", ComCache(repo)}} {
 		b.Run(caso.nome, func(b *testing.B) {
-			s, err := NovoServidor(caso.repo, func(Clique) {}, "http://atalho.test")
+			s, err := NovoServidor(caso.repo, func(Clique) {}, "http://atalho.test", nil)
 			if err != nil {
 				b.Fatal(err)
 			}

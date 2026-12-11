@@ -11,27 +11,38 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 )
 
 // repoFalso guarda os links num map, para testar o servidor sem banco.
 type repoFalso struct {
 	links    map[string]string
 	tokens   map[string][]byte // código -> SHA-256 do token
-	colisoes int               // quantas vezes Criar responde "código já existe" antes de aceitar
-	falha    error             // se não for nil, toda operação falha com ele
+	expiram  map[string]*time.Time
+	inativos map[string]bool // desativados
+	colisoes int             // quantas vezes Criar responde "código já existe" antes de aceitar
+	falha    error           // se não for nil, toda operação falha com ele
 	buscas   int
 	cliques  []Clique
 }
 
 const idFalso = 42 // todo link do repoFalso tem este id
 
+// siteFalso faz o papel do build da interface (web/dist).
+var siteFalso = fstest.MapFS{
+	"index.html":      {Data: []byte("<!doctype html><title>atalho</title>")},
+	"assets/app-1.js": {Data: []byte("console.log(1)")},
+	"favicon.svg":     {Data: []byte("<svg/>")},
+}
+
 var estatisticasFalsas = Estatisticas{Cliques: 7, Visitantes: 5}
 
 func novoRepoFalso() *repoFalso {
-	return &repoFalso{links: map[string]string{}, tokens: map[string][]byte{}}
+	return &repoFalso{links: map[string]string{}, tokens: map[string][]byte{}, expiram: map[string]*time.Time{}, inativos: map[string]bool{}}
 }
 
-func (r *repoFalso) Criar(_ context.Context, codigo, destino string, tokenHash []byte) error {
+func (r *repoFalso) Criar(_ context.Context, codigo, destino string, tokenHash []byte, expiraEm *time.Time) error {
 	if r.falha != nil {
 		return r.falha
 	}
@@ -41,7 +52,13 @@ func (r *repoFalso) Criar(_ context.Context, codigo, destino string, tokenHash [
 	}
 	r.links[codigo] = destino
 	r.tokens[codigo] = tokenHash
+	r.expiram[codigo] = expiraEm
 	return nil
+}
+
+func (r *repoFalso) Desativar(_ context.Context, codigo string) error {
+	r.inativos[codigo] = true
+	return r.falha
 }
 
 func (r *repoFalso) Buscar(_ context.Context, codigo string) (Link, error) {
@@ -53,7 +70,7 @@ func (r *repoFalso) Buscar(_ context.Context, codigo string) (Link, error) {
 	if !ok {
 		return Link{}, ErrNaoEncontrado
 	}
-	return Link{ID: idFalso, Destino: destino, TokenHash: r.tokens[codigo]}, nil
+	return Link{ID: idFalso, Destino: destino, TokenHash: r.tokens[codigo], ExpiraEm: r.expiram[codigo], Desativado: r.inativos[codigo]}, nil
 }
 
 func (r *repoFalso) Estatisticas(_ context.Context, linkID int64) (Estatisticas, error) {
@@ -72,7 +89,7 @@ func pedir(t *testing.T, repo *repoFalso, metodo, caminho, corpo string) *httpte
 
 func enviar(t *testing.T, repo *repoFalso, pedido *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
-	s, err := NovoServidor(repo, repo.registrar, "http://atalho.test")
+	s, err := NovoServidor(repo, repo.registrar, "http://atalho.test", siteFalso)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,5 +246,143 @@ func TestEstatisticasPedemOToken(t *testing.T) {
 				t.Errorf("%s: %+v (%v), Cache-Control %q", c.nome, recebidas, err, resposta.Header().Get("Cache-Control"))
 			}
 		}
+	}
+}
+
+func TestValidade(t *testing.T) {
+	casos := []struct {
+		corpo  string
+		status int
+		dias   int // 0: sem validade
+	}{
+		{`{"url": "https://exemplo.com"}`, http.StatusCreated, 0},
+		{`{"url": "https://exemplo.com", "validade_dias": 7}`, http.StatusCreated, 7},
+		{`{"url": "https://exemplo.com", "validade_dias": 30}`, http.StatusCreated, 30},
+		{`{"url": "https://exemplo.com", "validade_dias": 365}`, http.StatusBadRequest, 0},
+		{`{"url": "https://exemplo.com", "validade_dias": -1}`, http.StatusBadRequest, 0},
+	}
+	for _, c := range casos {
+		repo := novoRepoFalso()
+		resposta := pedir(t, repo, "POST", "/api/links", c.corpo)
+		if resposta.Code != c.status {
+			t.Errorf("%s: status %d, esperado %d", c.corpo, resposta.Code, c.status)
+			continue
+		}
+		if c.status != http.StatusCreated {
+			continue
+		}
+		var criado linkCriado
+		_ = json.NewDecoder(resposta.Body).Decode(&criado)
+		guardada := repo.expiram[criado.Codigo]
+		if c.dias == 0 {
+			if guardada != nil || criado.ExpiraEm != nil {
+				t.Errorf("%s: expira em %v, esperado nunca", c.corpo, guardada)
+			}
+			continue
+		}
+		esperada := time.Now().AddDate(0, 0, c.dias)
+		if guardada == nil || criado.ExpiraEm == nil || esperada.Sub(*guardada).Abs() > time.Minute {
+			t.Errorf("%s: expira em %v, esperado perto de %v", c.corpo, guardada, esperada)
+		}
+	}
+}
+
+func TestLinkVencidoOuDesativadoResponde410(t *testing.T) {
+	codigo := strings.Repeat(string(alfabeto[1]), TamanhoCodigo)
+	ontem := time.Now().Add(-24 * time.Hour)
+	amanha := time.Now().Add(24 * time.Hour)
+	casos := []struct {
+		nome       string
+		expira     *time.Time
+		desativado bool
+		status     int
+	}{
+		{"vence amanhã", &amanha, false, http.StatusFound},
+		{"venceu ontem", &ontem, false, http.StatusGone},
+		{"desativado", nil, true, http.StatusGone},
+	}
+	for _, c := range casos {
+		repo := novoRepoFalso()
+		repo.links[codigo] = "https://www.fiap.com.br"
+		repo.expiram[codigo] = c.expira
+		repo.inativos[codigo] = c.desativado
+		resposta := pedir(t, repo, "GET", "/"+codigo, "")
+		if resposta.Code != c.status {
+			t.Errorf("%s: status %d, esperado %d", c.nome, resposta.Code, c.status)
+		}
+		if c.status == http.StatusGone && (len(repo.cliques) != 0 || resposta.Header().Get("Location") != "") {
+			t.Errorf("%s: link que acabou não pode redirecionar nem contar clique", c.nome)
+		}
+	}
+}
+
+func TestDesativar(t *testing.T) {
+	repo := novoRepoFalso()
+	criado := criarLink(t, repo)
+	caminho := "/api/links/" + criado.Codigo + "/desativar"
+
+	if resposta := pedir(t, repo, "POST", caminho, ""); resposta.Code != http.StatusUnauthorized || repo.inativos[criado.Codigo] {
+		t.Fatalf("sem token: status %d, desativado %v", resposta.Code, repo.inativos[criado.Codigo])
+	}
+	pedido := httptest.NewRequest("POST", caminho, nil)
+	pedido.Header.Set("Authorization", "Bearer "+criado.Token)
+	if resposta := enviar(t, repo, pedido); resposta.Code != http.StatusNoContent || !repo.inativos[criado.Codigo] {
+		t.Fatalf("com token: status %d, desativado %v", resposta.Code, repo.inativos[criado.Codigo])
+	}
+	if resposta := pedir(t, repo, "GET", "/"+criado.Codigo, ""); resposta.Code != http.StatusGone {
+		t.Errorf("depois de desativar: status %d, esperado 410", resposta.Code)
+	}
+}
+
+func TestInfoEPublicaMasNaoMostraToken(t *testing.T) {
+	repo := novoRepoFalso()
+	criado := criarLink(t, repo)
+	resposta := pedir(t, repo, "GET", "/api/links/"+criado.Codigo, "")
+	var info map[string]any
+	if err := json.NewDecoder(resposta.Body).Decode(&info); err != nil || resposta.Code != http.StatusOK {
+		t.Fatalf("status %d: %v", resposta.Code, err)
+	}
+	if info["url"] != "https://www.fiap.com.br" || info["ativo"] != true || info["token"] != nil {
+		t.Errorf("info %v", info)
+	}
+
+	repo.inativos[criado.Codigo] = true
+	resposta = pedir(t, repo, "GET", "/api/links/"+criado.Codigo, "")
+	info = nil
+	if err := json.NewDecoder(resposta.Body).Decode(&info); err != nil || info["url"] != "" || info["ativo"] != false {
+		t.Errorf("link desativado: %v (%v); o destino não pode aparecer", info, err)
+	}
+}
+
+func TestPaginas(t *testing.T) {
+	codigo := strings.Repeat(string(alfabeto[1]), TamanhoCodigo)
+	repo := novoRepoFalso()
+	repo.links[codigo] = "https://www.fiap.com.br"
+
+	for _, caminho := range []string{"/", "/meus-links", "/painel/" + codigo, "/" + codigo + "+"} {
+		resposta := pedir(t, repo, "GET", caminho, "")
+		if resposta.Code != http.StatusOK || !strings.Contains(resposta.Body.String(), "<title>atalho</title>") {
+			t.Errorf("%s: status %d, sem o index.html", caminho, resposta.Code)
+		}
+		if !strings.HasPrefix(resposta.Header().Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Errorf("%s: sem CSP", caminho)
+		}
+	}
+	if len(repo.cliques) != 0 {
+		t.Errorf("a prévia contou %d cliques", len(repo.cliques))
+	}
+	if resposta := pedir(t, repo, "GET", "/assets/app-1.js", ""); resposta.Code != http.StatusOK || !strings.Contains(resposta.Header().Get("Cache-Control"), "immutable") {
+		t.Errorf("assets: status %d, Cache-Control %q", resposta.Code, resposta.Header().Get("Cache-Control"))
+	}
+	if resposta := pedir(t, repo, "GET", "/xyz+", ""); resposta.Code != http.StatusNotFound {
+		t.Errorf("prévia de código inválido: status %d, esperado 404", resposta.Code)
+	}
+
+	// Sem a interface compilada, a API segue funcionando e as telas avisam.
+	s, _ := NovoServidor(repo, repo.registrar, "http://atalho.test", nil)
+	resposta := httptest.NewRecorder()
+	s.Rotas().ServeHTTP(resposta, httptest.NewRequest("GET", "/", nil))
+	if resposta.Code != http.StatusNotFound {
+		t.Errorf("sem interface: status %d, esperado 404", resposta.Code)
 	}
 }

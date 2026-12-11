@@ -13,6 +13,7 @@ import (
 
 	"github.com/RyanBragaJr/atalho/internal/banco"
 	"github.com/RyanBragaJr/atalho/internal/links"
+	"github.com/RyanBragaJr/atalho/web"
 )
 
 func main() {
@@ -56,7 +57,7 @@ func rodar() error {
 	defer fila.Fechar() // os defer rodam de trás para frente: grava o que sobrou e só depois fecha o pool
 	go apagarCliquesAntigos(ctx, repo)
 
-	servidor, err := links.NovoServidor(links.ComCache(repo), fila.Registrar, urlBase)
+	servidor, err := links.NovoServidor(links.ComCache(repo), fila.Registrar, urlBase, web.Site())
 	if err != nil {
 		return err
 	}

@@ -31,11 +31,20 @@ func ComCache(repo Repositorio) Repositorio {
 	}
 }
 
-func (c *comCache) Criar(ctx context.Context, codigo, destino string, tokenHash []byte) error {
-	if err := c.Repositorio.Criar(ctx, codigo, destino, tokenHash); err != nil {
+func (c *comCache) Criar(ctx context.Context, codigo, destino string, tokenHash []byte, expiraEm *time.Time) error {
+	if err := c.Repositorio.Criar(ctx, codigo, destino, tokenHash, expiraEm); err != nil {
 		return err
 	}
 	c.ausentes.Remove(codigo) // alguém pode ter chutado este código antes de ele existir
+	return nil
+}
+
+// Desativar tira o link do cache na hora: senão ele seguiria redirecionando por até 10 minutos.
+func (c *comCache) Desativar(ctx context.Context, codigo string) error {
+	if err := c.Repositorio.Desativar(ctx, codigo); err != nil {
+		return err
+	}
+	c.links.Remove(codigo)
 	return nil
 }
 
