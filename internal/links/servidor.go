@@ -9,10 +9,12 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,6 +38,9 @@ type Servidor struct {
 	hostProprio string
 	site        fs.FS  // a interface compilada (web/dist); nil quando não há
 	indice      []byte // o index.html do site, lido uma vez só
+
+	// Limites por IP; nil desliga (os benchmarks usam um IP só)
+	limiteCriar, limiteRedirecionar, limiteAPI *limitador
 }
 
 // NovoServidor aceita site nil, ou sem index.html: aí o atalho roda só com a API.
@@ -44,7 +49,10 @@ func NovoServidor(repo Repositorio, registrar func(Clique), urlBase string, site
 	if err != nil || u.Hostname() == "" {
 		return nil, errors.New("ATALHO_URL_BASE inválida: " + urlBase)
 	}
-	s := &Servidor{repo: repo, registrar: registrar, urlBase: strings.TrimSuffix(urlBase, "/"), hostProprio: u.Hostname()}
+	s := &Servidor{
+		repo: repo, registrar: registrar, urlBase: strings.TrimSuffix(urlBase, "/"), hostProprio: u.Hostname(),
+		limiteCriar: novoLimitador(limiteCriar), limiteRedirecionar: novoLimitador(limiteRedirecionar), limiteAPI: novoLimitador(limiteAPI),
+	}
 	if site != nil {
 		if indice, err := fs.ReadFile(site, "index.html"); err == nil {
 			s.site, s.indice = site, indice
@@ -55,11 +63,11 @@ func NovoServidor(repo Repositorio, registrar func(Clique), urlBase string, site
 
 func (s *Servidor) Rotas() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/links", s.criar)
-	mux.HandleFunc("GET /api/links/{codigo}", s.info)
-	mux.HandleFunc("GET /api/links/{codigo}/estatisticas", s.estatisticas)
-	mux.HandleFunc("POST /api/links/{codigo}/desativar", s.desativar)
-	mux.HandleFunc("GET /{codigo}", s.redirecionar)
+	mux.HandleFunc("POST /api/links", limitar(s.limiteCriar, s.criar))
+	mux.HandleFunc("GET /api/links/{codigo}", limitar(s.limiteAPI, s.info))
+	mux.HandleFunc("GET /api/links/{codigo}/estatisticas", limitar(s.limiteAPI, s.estatisticas))
+	mux.HandleFunc("POST /api/links/{codigo}/desativar", limitar(s.limiteAPI, s.desativar))
+	mux.HandleFunc("GET /{codigo}", limitar(s.limiteRedirecionar, s.redirecionar))
 
 	// As telas são uma página só; quem escolhe o que mostrar é o navegador, pelo endereço.
 	for _, rota := range []string{"GET /{$}", "GET /meus-links", "GET /painel/{codigo}"} {
@@ -165,12 +173,10 @@ func (s *Servidor) redirecionar(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet { // a rota GET também atende HEAD, que só confere se o link existe
 		return
 	}
-	// shortcut: o IP é o da conexão; atrás de um proxy, ler o X-Forwarded-For, e só o que o proxy confiável escreveu.
-	conexao, _ := netip.ParseAddrPort(r.RemoteAddr) // sem IP, o clique conta do mesmo jeito, só sem país
 	s.registrar(Clique{
 		LinkID:    link.ID,
 		Em:        time.Now(),
-		IP:        conexao.Addr().Unmap(),
+		IP:        ipDaConexao(r),                      // sem IP, o clique conta do mesmo jeito, só sem país
 		UserAgent: cortar(r.UserAgent(), maxCabecalho), // 10 mil cliques com cabeçalhos de 1 MB encheriam a memória
 		Origem:    cortar(r.Referer(), maxCabecalho),
 	})
@@ -260,6 +266,28 @@ func (s *Servidor) autorizar(w http.ResponseWriter, r *http.Request) (Link, bool
 		return Link{}, false
 	}
 	return link, true
+}
+
+// limitar responde 429 a quem passou do limite, dizendo em quantos segundos tentar de novo.
+func limitar(l *limitador, proximo http.HandlerFunc) http.HandlerFunc {
+	if l == nil {
+		return proximo
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ok, espera := l.permitir(ipDaConexao(r), time.Now()); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(espera.Seconds()))))
+			responderErro(w, http.StatusTooManyRequests, "muitos pedidos seguidos: tente de novo em instantes")
+			return
+		}
+		proximo(w, r)
+	}
+}
+
+// ipDaConexao devolve o IP de quem fez o pedido; IPv4 escrito como IPv6 (::ffff:1.2.3.4) volta a ser IPv4.
+// shortcut: é o IP da conexão; atrás de um proxy, ler o X-Forwarded-For, e só o que o proxy confiável escreveu.
+func ipDaConexao(r *http.Request) netip.Addr {
+	conexao, _ := netip.ParseAddrPort(r.RemoteAddr)
+	return conexao.Addr().Unmap()
 }
 
 // pagina entrega a interface. Sem ela compilada, responde com um texto simples.

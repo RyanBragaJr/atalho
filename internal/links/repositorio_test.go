@@ -162,6 +162,7 @@ func BenchmarkRedirecionar(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
+			s.limiteRedirecionar = nil // um IP só passaria do limite em 120 pedidos
 			rotas := s.Rotas()
 			for b.Loop() {
 				resposta := httptest.NewRecorder()

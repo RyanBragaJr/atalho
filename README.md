@@ -53,6 +53,8 @@ Vêm os cliques, os visitantes únicos e os robôs, o total de cada dia e os ran
 
 Com o mesmo token, `POST /api/links/{codigo}/desativar` tira o link do ar. Já `GET /api/links/{codigo}` é público: mostra a validade, se o link está ativo e, só enquanto ele está no ar, o destino. É o que quem clicasse já descobriria.
 
+Cada IP pode, por minuto, criar 10 links, abrir 120 links curtos e fazer 60 consultas à API. Quem passa disso recebe 429, com o cabeçalho `Retry-After` dizendo quantos segundos esperar.
+
 No computador, todo clique chega de 127.0.0.1 ou da rede do Docker, que não têm país. Para ver as estatísticas cheias, este comando grava 3 mil cliques fictícios no link:
 
 ```powershell
@@ -70,10 +72,13 @@ $env:ATALHO_BANCO = "postgres://atalho:atalho@127.0.0.1:5442/atalho?sslmode=disa
 - Ao desligar, o atalho termina os pedidos em andamento e grava o que sobrou na fila.
 - A interface é React com TypeScript, compilada pelo Vite e embutida no binário com `go:embed`: um arquivo só, sem nginx. Os gráficos são SVG feitos à mão, sem biblioteca, e as rotas usam a History API do navegador.
 - Desativar um link tira o código do cache na hora; senão ele seguiria redirecionando por até 10 minutos.
+- O limite por IP é um balde de fichas (`golang.org/x/time/rate`): o balde começa cheio e as fichas voltam aos poucos, então uma rajada curta passa e um script sem parar é barrado. No IPv6, o limite vale para o bloco /64 inteiro, porque cada casa recebe um bloco e poderia trocar de endereço a cada pedido. Conferir custa uns 60 ns por pedido. Uma vez por minuto, o atalho esquece os IPs com o balde já cheio, para o mapa não crescer para sempre.
 - As páginas saem com Content Security Policy `default-src 'self'`: o navegador só carrega o que vem do próprio atalho. Como o token fica no `localStorage`, um script de fora seria o jeito mais fácil de roubá-lo. Também não há fonte nem nada de terceiros.
 - A imagem Docker é montada em três etapas (Node para a interface, Go para o binário) e no fim tem só o binário, sem shell, rodando como usuário comum.
 
 Duas escolhas têm custo, e foram de propósito. Se o processo morrer de repente, perde-se até 1 segundo de cliques. E se a fila de 10 mil encher, o clique é descartado e avisado no log, em vez de segurar quem clicou.
+
+O limite por IP também tem custo. No 4G, muita gente sai pelo mesmo IPv4 da operadora (CGNAT), então um link que viraliza num grupo pode passar dos 120 cliques por minuto vindos de um IP só.
 
 Não há Redis porque há um servidor só: o cache no próprio processo evita uma ida à rede. Com várias instâncias, ele passaria a valer a pena.
 
@@ -81,7 +86,7 @@ Não há Redis porque há um servidor só: o cache no próprio processo evita um
 
 O atalho conta visitas sem saber quem as fez.
 
-- O IP e o User-Agent completos ficam só na memória, por até 1 segundo na fila. Não vão para o banco nem para o log.
+- O IP e o User-Agent completos ficam só na memória: por até 1 segundo na fila de cliques e, no caso do IP, também no limite por IP, até a faxina seguinte depois que o balde dele enche de novo. Não vão para o banco nem para o log.
 - País e estado saem de um arquivo da DB-IP no próprio servidor: o IP de quem clicou não é enviado a nenhum serviço.
 - Do User-Agent ficam o tipo de aparelho e a família do navegador. Do Referer fica só o domínio (`l.instagram.com`), sem o caminho e os parâmetros, que podem ter dados da pessoa.
 - O visitante único é um SHA-256 de um sal sorteado, do IP, do User-Agent e do link. O sal troca à meia-noite e nunca é gravado. Sem ele, nem quem tiver o banco consegue testar os 4 bilhões de IPv4 até achar o de alguém, nem ligar as visitas de dias diferentes. É a técnica do Plausible.
@@ -92,12 +97,12 @@ O atalho conta visitas sem saber quem as fez.
 
 O que fica de fora, de propósito:
 - Reiniciar o atalho sorteia outro sal, e quem voltar no mesmo dia conta como visitante novo.
-- O IP é o da conexão. Atrás de um proxy, seria preciso ler o `X-Forwarded-For`, e só o escrito pelo proxy confiável.
+- O IP é o da conexão. Atrás de um proxy, seria preciso ler o `X-Forwarded-For`, e só o escrito pelo proxy confiável; senão todo mundo cairia no mesmo balde do limite.
 - Um robô que finge ser navegador passa como gente.
 
 ## Desempenho
 
-Teste de carga com o [hey](https://github.com/rakyll/hey), 50 conexões, com o servidor e o teste na mesma máquina (Ryzen 9 7900X, PostgreSQL no Docker):
+Teste de carga com o [hey](https://github.com/rakyll/hey), 50 conexões, com o servidor e o teste na mesma máquina (Ryzen 9 7900X, PostgreSQL no Docker). Foi medido antes do limite por IP, que barraria o teste no pedido 121:
 
 | | Fase 1: sem cache, sem contar cliques | Fase 3: com cache, contando e anonimizando |
 |---|---|---|
