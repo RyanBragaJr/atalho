@@ -3,6 +3,7 @@ package links
 import (
 	"context"
 	"log/slog"
+	"net/netip"
 	"sync/atomic"
 	"time"
 )
@@ -13,10 +14,14 @@ const (
 	intervaloGravacao = time.Second // também é o máximo de cliques que se perde se o processo morrer de repente
 )
 
-// Clique é uma visita a um link curto.
+// Clique é uma visita como chegou. IP, UserAgent e Origem ficam só na memória, por alguns segundos:
+// o Anonimizador os reduz antes de qualquer coisa ir para o banco.
 type Clique struct {
-	LinkID int64
-	Em     time.Time
+	LinkID    int64
+	Em        time.Time
+	IP        netip.Addr
+	UserAgent string
+	Origem    string // o cabeçalho Referer
 }
 
 // Fila recebe os cliques na hora e grava em lotes, numa goroutine só dela.

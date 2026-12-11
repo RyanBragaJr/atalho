@@ -5,3 +5,6 @@
 
 # configurações locais com segredos
 .env
+
+# banco da DB-IP (120 MB), baixado com go run ./cmd/geoip
+/dados/

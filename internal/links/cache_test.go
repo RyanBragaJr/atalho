@@ -11,7 +11,7 @@ func TestCacheConsultaOBancoUmaVezSo(t *testing.T) {
 	cache := ComCache(repo)
 	for range 3 {
 		link, err := cache.Buscar(t.Context(), "abc")
-		if err != nil || link != (Link{ID: idFalso, Destino: "https://exemplo.com"}) {
+		if err != nil || link.ID != idFalso || link.Destino != "https://exemplo.com" {
 			t.Fatalf("buscar: %+v, %v", link, err)
 		}
 	}
@@ -32,7 +32,7 @@ func TestCacheLembraQueNaoExisteAteSerCriado(t *testing.T) {
 		t.Errorf("%d consultas ao banco, esperado 1", repo.buscas)
 	}
 
-	if err := cache.Criar(t.Context(), "abc", "https://exemplo.com"); err != nil {
+	if err := cache.Criar(t.Context(), "abc", "https://exemplo.com", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cache.Buscar(t.Context(), "abc"); err != nil {

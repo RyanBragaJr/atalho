@@ -31,8 +31,8 @@ func ComCache(repo Repositorio) Repositorio {
 	}
 }
 
-func (c *comCache) Criar(ctx context.Context, codigo, destino string) error {
-	if err := c.Repositorio.Criar(ctx, codigo, destino); err != nil {
+func (c *comCache) Criar(ctx context.Context, codigo, destino string, tokenHash []byte) error {
+	if err := c.Repositorio.Criar(ctx, codigo, destino, tokenHash); err != nil {
 		return err
 	}
 	c.ausentes.Remove(codigo) // alguém pode ter chutado este código antes de ele existir

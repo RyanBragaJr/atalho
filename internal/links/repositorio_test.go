@@ -1,21 +1,25 @@
 package links
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/RyanBragaJr/atalho/internal/banco"
 )
 
+var tokenHashDeTeste = bytes.Repeat([]byte{7}, 32)
+
 // linkDeTeste cria um link num Postgres de verdade (o do compose, ou o do CI) e o apaga no fim, com os cliques.
 // Sem ATALHO_BANCO_TESTE, o teste é pulado.
-func linkDeTeste(tb testing.TB) (RepositorioPostgres, string) {
+func linkDeTeste(tb testing.TB) (RepositorioPostgres, Link, string) {
 	tb.Helper()
 	urlBanco := os.Getenv("ATALHO_BANCO_TESTE")
 	if urlBanco == "" {
@@ -34,7 +38,7 @@ func linkDeTeste(tb testing.TB) (RepositorioPostgres, string) {
 		tb.Fatal(err)
 	}
 	repo := NovoRepositorio(pool)
-	if err := repo.Criar(tb.Context(), codigo, "https://www.fiap.com.br"); err != nil {
+	if err := repo.Criar(tb.Context(), codigo, "https://www.fiap.com.br", tokenHashDeTeste); err != nil {
 		tb.Fatalf("criar: %v", err)
 	}
 	tb.Cleanup(func() { // roda antes do pool.Close, porque as limpezas rodam de trás para frente
@@ -42,40 +46,90 @@ func linkDeTeste(tb testing.TB) (RepositorioPostgres, string) {
 			tb.Errorf("limpar o link de teste: %v", err)
 		}
 	})
-	return repo, codigo
+	link, err := repo.Buscar(tb.Context(), codigo)
+	if err != nil {
+		tb.Fatalf("buscar: %v", err)
+	}
+	return repo, link, codigo
 }
 
 func TestRepositorioPostgres(t *testing.T) {
-	repo, codigo := linkDeTeste(t)
+	repo, link, codigo := linkDeTeste(t)
 	ctx := t.Context()
 
-	if err := repo.Criar(ctx, codigo, "https://outro.com"); !errors.Is(err, ErrCodigoExiste) {
+	if err := repo.Criar(ctx, codigo, "https://outro.com", nil); !errors.Is(err, ErrCodigoExiste) {
 		t.Errorf("criar código repetido: erro %v, esperado ErrCodigoExiste", err)
 	}
-	link, err := repo.Buscar(ctx, codigo)
-	if err != nil || link.Destino != "https://www.fiap.com.br" || link.ID == 0 {
-		t.Errorf("buscar: %+v, %v", link, err)
+	if link.Destino != "https://www.fiap.com.br" || link.ID == 0 || !bytes.Equal(link.TokenHash, tokenHashDeTeste) {
+		t.Errorf("buscar: %+v", link)
 	}
 	if _, err := repo.Buscar(ctx, "inexistente"); !errors.Is(err, ErrNaoEncontrado) {
 		t.Errorf("buscar inexistente: erro %v, esperado ErrNaoEncontrado", err)
 	}
+}
 
-	// O Postgres guarda microssegundos; o relógio do Go tem nanossegundos.
-	em := time.Now().Truncate(time.Microsecond)
-	if err := repo.SalvarCliques(ctx, []Clique{{link.ID, em}, {link.ID, em.Add(time.Second)}}); err != nil {
+func TestEstatisticasPostgres(t *testing.T) {
+	repo, link, _ := linkDeTeste(t)
+	ano, mes, dia := time.Now().In(fuso).Date()
+	hoje := time.Date(ano, mes, dia, 12, 0, 0, 0, fuso)
+	ontem := hoje.AddDate(0, 0, -1)
+	clique := func(em time.Time, visitante int64, pais, estado, dispositivo, navegador, origem string, bot bool) CliqueAnonimo {
+		return CliqueAnonimo{link.ID, em, pais, estado, dispositivo, navegador, origem, bot, visitante}
+	}
+	lote := []CliqueAnonimo{
+		clique(hoje, 1, "BR", "São Paulo", "celular", "Chrome", "", false),
+		clique(hoje, 1, "BR", "São Paulo", "celular", "Chrome", "l.instagram.com", false), // a mesma pessoa voltou
+		clique(hoje, 2, "BR", "São Paulo", "computador", "Chrome", "", false),
+		clique(ontem, 1, "US", "California", "computador", "Firefox", "", false), // outro dia: conta de novo
+		clique(hoje, 3, "", "", "outro", "outro", "", true),
+	}
+	if err := repo.SalvarCliques(t.Context(), lote); err != nil {
 		t.Fatalf("salvar cliques: %v", err)
 	}
-	var total int
-	var primeiro time.Time
-	err = repo.pool.QueryRow(ctx, `SELECT count(*), min(em) FROM cliques WHERE link_id = $1`, link.ID).Scan(&total, &primeiro)
-	if err != nil || total != 2 || !primeiro.Equal(em) {
-		t.Errorf("%d cliques, o primeiro em %v (erro %v); esperado 2, o primeiro em %v", total, primeiro, err, em)
+
+	obtidas, err := repo.Estatisticas(t.Context(), link.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	esperadas := Estatisticas{
+		Cliques:    4,
+		Visitantes: 3, // 2 hoje + 1 ontem
+		Bots:       1,
+		PorDia: []Dia{
+			{ontem.Format(time.DateOnly), 1, 1},
+			{hoje.Format(time.DateOnly), 3, 2},
+		},
+		Paises:       []Contagem{{"BR", 3}, {"US", 1}},
+		Estados:      []Contagem{{"São Paulo, BR", 3}, {"California, US", 1}},
+		Dispositivos: []Contagem{{"celular", 2}, {"computador", 2}}, // empate: ordem alfabética
+		Navegadores:  []Contagem{{"Chrome", 3}, {"Firefox", 1}},
+		Origens:      []Contagem{{"", 3}, {"l.instagram.com", 1}},
+	}
+	if !reflect.DeepEqual(obtidas, esperadas) {
+		t.Errorf("estatísticas:\n obtidas   %+v\n esperadas %+v", obtidas, esperadas)
+	}
+}
+
+func TestApagarCliquesAntigos(t *testing.T) {
+	repo, link, _ := linkDeTeste(t)
+	agora := time.Now()
+	lote := []CliqueAnonimo{{LinkID: link.ID, Em: agora.AddDate(0, -13, 0)}, {LinkID: link.ID, Em: agora.AddDate(0, -11, 0)}}
+	if err := repo.SalvarCliques(t.Context(), lote); err != nil {
+		t.Fatal(err)
+	}
+	apagados, err := repo.ApagarCliquesAntigos(t.Context())
+	if err != nil || apagados < 1 {
+		t.Fatalf("%d apagados (erro %v), esperado ao menos o de 13 meses", apagados, err)
+	}
+	var restantes int
+	if err := repo.pool.QueryRow(t.Context(), `SELECT count(*) FROM cliques WHERE link_id = $1`, link.ID).Scan(&restantes); err != nil || restantes != 1 {
+		t.Errorf("%d cliques restantes (erro %v), esperado só o de 11 meses", restantes, err)
 	}
 }
 
 // Quanto custa um redirecionamento dentro do servidor, com e sem cache, usando o banco de verdade.
 func BenchmarkRedirecionar(b *testing.B) {
-	repo, codigo := linkDeTeste(b)
+	repo, _, codigo := linkDeTeste(b)
 	for _, caso := range []struct {
 		nome string
 		repo Repositorio
@@ -99,16 +153,12 @@ func BenchmarkRedirecionar(b *testing.B) {
 
 // Quanto custa gravar cada clique conforme o tamanho do lote. Foi a base para escolher tamanhoLote.
 func BenchmarkSalvarCliques(b *testing.B) {
-	repo, codigo := linkDeTeste(b)
-	link, err := repo.Buscar(b.Context(), codigo)
-	if err != nil {
-		b.Fatal(err)
-	}
+	repo, link, _ := linkDeTeste(b)
 	for _, tamanho := range []int{1, 10, 100, 500, 1000, 5000} {
 		b.Run(fmt.Sprintf("lote de %d", tamanho), func(b *testing.B) {
-			lote := make([]Clique, tamanho)
+			lote := make([]CliqueAnonimo, tamanho)
 			for i := range lote {
-				lote[i] = Clique{link.ID, time.Now()}
+				lote[i] = CliqueAnonimo{link.ID, time.Now(), "BR", "São Paulo", "celular", "Chrome", "l.instagram.com", false, int64(i)}
 			}
 			for b.Loop() {
 				if err := repo.SalvarCliques(b.Context(), lote); err != nil {

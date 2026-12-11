@@ -21,8 +21,11 @@ services:
     environment:
       ATALHO_BANCO: postgres://atalho:atalho@db:5432/atalho?sslmode=disable
       ATALHO_URL_BASE: http://127.0.0.1:8092
+      ATALHO_GEOIP: /dados/dbip-city-lite.mmdb # baixado com go run ./cmd/geoip; sem ele, os cliques ficam sem país
     ports:
       - "127.0.0.1:8092:8080"
+    volumes:
+      - ./dados:/dados:ro
     depends_on:
       db:
         condition: service_healthy

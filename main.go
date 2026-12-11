@@ -44,9 +44,17 @@ func rodar() error {
 		return err
 	}
 
+	geo, err := links.AbrirGeo(os.Getenv("ATALHO_GEOIP"))
+	if err != nil { // sem o arquivo da DB-IP o atalho funciona, só não sabe de que país veio o clique
+		slog.Warn("sem geolocalização; baixe o arquivo com go run ./cmd/geoip", "erro", err)
+	}
+	anonimizador := links.NovoAnonimizador(geo)
 	repo := links.NovoRepositorio(pool)
-	fila := links.NovaFila(repo.SalvarCliques)
+	fila := links.NovaFila(func(ctx context.Context, lote []links.Clique) error {
+		return repo.SalvarCliques(ctx, anonimizador.Anonimizar(lote))
+	})
 	defer fila.Fechar() // os defer rodam de trás para frente: grava o que sobrou e só depois fecha o pool
+	go apagarCliquesAntigos(ctx, repo)
 
 	servidor, err := links.NovoServidor(links.ComCache(repo), fila.Registrar, urlBase)
 	if err != nil {
@@ -74,6 +82,23 @@ func rodar() error {
 	desligar, cancelar := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelar()
 	return httpSrv.Shutdown(desligar) // termina as requisições em andamento antes de sair
+}
+
+// apagarCliquesAntigos cumpre a retenção de 12 meses: roda ao ligar e depois uma vez por dia.
+func apagarCliquesAntigos(ctx context.Context, repo links.RepositorioPostgres) {
+	for {
+		apagados, err := repo.ApagarCliquesAntigos(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("apagar cliques antigos", "erro", err)
+		} else if apagados > 0 {
+			slog.Info("cliques com mais de 12 meses apagados", "cliques", apagados)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(24 * time.Hour):
+		}
+	}
 }
 
 func valorOu(valor, padrao string) string {
