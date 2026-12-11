@@ -3,6 +3,7 @@ module github.com/RyanBragaJr/atalho
 go 1.27.0
 
 require (
+	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pressly/goose/v3 v3.30.2
 )

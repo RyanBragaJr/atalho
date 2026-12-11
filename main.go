@@ -44,7 +44,11 @@ func rodar() error {
 		return err
 	}
 
-	servidor, err := links.NovoServidor(links.NovoRepositorio(pool), urlBase)
+	repo := links.NovoRepositorio(pool)
+	fila := links.NovaFila(repo.SalvarCliques)
+	defer fila.Fechar() // os defer rodam de trás para frente: grava o que sobrou e só depois fecha o pool
+
+	servidor, err := links.NovoServidor(links.ComCache(repo), fila.Registrar, urlBase)
 	if err != nil {
 		return err
 	}

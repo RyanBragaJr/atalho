@@ -16,7 +16,10 @@ type repoFalso struct {
 	colisoes int   // quantas vezes Criar responde "código já existe" antes de aceitar
 	falha    error // se não for nil, toda operação falha com ele
 	buscas   int
+	cliques  []Clique
 }
+
+const idFalso = 42 // todo link do repoFalso tem este id
 
 func novoRepoFalso() *repoFalso { return &repoFalso{links: map[string]string{}} }
 
@@ -32,21 +35,23 @@ func (r *repoFalso) Criar(_ context.Context, codigo, destino string) error {
 	return nil
 }
 
-func (r *repoFalso) Buscar(_ context.Context, codigo string) (string, error) {
+func (r *repoFalso) Buscar(_ context.Context, codigo string) (Link, error) {
 	r.buscas++
 	if r.falha != nil {
-		return "", r.falha
+		return Link{}, r.falha
 	}
 	destino, ok := r.links[codigo]
 	if !ok {
-		return "", ErrNaoEncontrado
+		return Link{}, ErrNaoEncontrado
 	}
-	return destino, nil
+	return Link{ID: idFalso, Destino: destino}, nil
 }
+
+func (r *repoFalso) registrar(c Clique) { r.cliques = append(r.cliques, c) }
 
 func pedir(t *testing.T, repo *repoFalso, metodo, caminho, corpo string) *httptest.ResponseRecorder {
 	t.Helper()
-	s, err := NovoServidor(repo, "http://atalho.test")
+	s, err := NovoServidor(repo, repo.registrar, "http://atalho.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,5 +131,18 @@ func TestRedirecionar(t *testing.T) {
 	repo.falha = errors.New("banco fora do ar")
 	if resposta := pedir(t, repo, "GET", "/"+codigo, ""); resposta.Code != http.StatusInternalServerError {
 		t.Errorf("banco com erro: status %d, esperado 500", resposta.Code)
+	}
+
+	if len(repo.cliques) != 1 || repo.cliques[0].LinkID != idFalso || repo.cliques[0].Em.IsZero() {
+		t.Errorf("cliques %+v, esperado só o do redirecionamento que deu certo", repo.cliques)
+	}
+}
+
+func TestHeadRedirecionaSemContarClique(t *testing.T) {
+	codigo := strings.Repeat(string(alfabeto[1]), TamanhoCodigo)
+	repo := novoRepoFalso()
+	repo.links[codigo] = "https://www.fiap.com.br"
+	if resposta := pedir(t, repo, "HEAD", "/"+codigo, ""); resposta.Code != http.StatusFound || len(repo.cliques) != 0 {
+		t.Errorf("status %d e %d cliques, esperado 302 e nenhum", resposta.Code, len(repo.cliques))
 	}
 }

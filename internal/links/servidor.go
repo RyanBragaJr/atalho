@@ -8,22 +8,24 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 const maxCorpo = 4 << 10 // 4 KB: sobra para uma URL de 2048 caracteres dentro do JSON
 
 type Servidor struct {
 	repo        Repositorio
-	urlBase     string // ex.: http://127.0.0.1:8092
+	registrar   func(Clique) // não pode demorar: roda dentro do redirecionamento
+	urlBase     string       // ex.: http://127.0.0.1:8092
 	hostProprio string
 }
 
-func NovoServidor(repo Repositorio, urlBase string) (*Servidor, error) {
+func NovoServidor(repo Repositorio, registrar func(Clique), urlBase string) (*Servidor, error) {
 	u, err := url.Parse(urlBase)
 	if err != nil || u.Hostname() == "" {
 		return nil, errors.New("ATALHO_URL_BASE inválida: " + urlBase)
 	}
-	return &Servidor{repo: repo, urlBase: strings.TrimSuffix(urlBase, "/"), hostProprio: u.Hostname()}, nil
+	return &Servidor{repo: repo, registrar: registrar, urlBase: strings.TrimSuffix(urlBase, "/"), hostProprio: u.Hostname()}, nil
 }
 
 func (s *Servidor) Rotas() http.Handler {
@@ -90,7 +92,7 @@ func (s *Servidor) redirecionar(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	destino, err := s.repo.Buscar(r.Context(), codigo)
+	link, err := s.repo.Buscar(r.Context(), codigo)
 	if errors.Is(err, ErrNaoEncontrado) {
 		http.NotFound(w, r)
 		return
@@ -101,7 +103,10 @@ func (s *Servidor) redirecionar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 302, não 301: o navegador guarda o 301 e os próximos cliques não chegariam aqui.
-	http.Redirect(w, r, destino, http.StatusFound)
+	http.Redirect(w, r, link.Destino, http.StatusFound)
+	if r.Method == http.MethodGet { // a rota GET também atende HEAD, que só confere se o link existe
+		s.registrar(Clique{LinkID: link.ID, Em: time.Now()})
+	}
 }
 
 func responderJSON(w http.ResponseWriter, status int, corpo any) {
