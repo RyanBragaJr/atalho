@@ -15,6 +15,7 @@ type Estatisticas struct {
 	Visitantes   int64      `json:"visitantes"` // soma dos visitantes únicos de cada dia
 	Bots         int64      `json:"bots"`
 	PorDia       []Dia      `json:"por_dia"`
+	PorHora      []Hora     `json:"por_hora"` // só as horas que tiveram clique
 	Paises       []Contagem `json:"paises"`
 	Estados      []Contagem `json:"estados"`
 	Dispositivos []Contagem `json:"dispositivos"`
@@ -28,6 +29,12 @@ type Dia struct {
 	Visitantes int64  `json:"visitantes"`
 }
 
+// Hora junta os cliques de todos os dias numa hora do relógio (0 a 23, horário de Brasília).
+type Hora struct {
+	Hora    int   `json:"hora"`
+	Cliques int64 `json:"cliques"`
+}
+
 // Contagem é uma linha de um ranking. Nome vazio quer dizer "não deu para saber";
 // em Origens, quer dizer que a pessoa digitou ou colou o link.
 type Contagem struct {
@@ -35,7 +42,7 @@ type Contagem struct {
 	Cliques int64  `json:"cliques"`
 }
 
-// Estatisticas manda todas as consultas num lote só: uma ida ao banco em vez de sete.
+// Estatisticas manda todas as consultas num lote só: uma ida ao banco em vez de oito.
 func (r RepositorioPostgres) Estatisticas(ctx context.Context, linkID int64) (Estatisticas, error) {
 	var e Estatisticas
 	rankings := []struct {
@@ -51,6 +58,8 @@ func (r RepositorioPostgres) Estatisticas(ctx context.Context, linkID int64) (Es
 	lote := &pgx.Batch{}
 	lote.Queue(`SELECT to_char(em AT TIME ZONE $2, 'YYYY-MM-DD'), count(*), count(DISTINCT visitante)
 		FROM cliques WHERE link_id = $1 AND NOT bot GROUP BY 1 ORDER BY 1`, linkID, fuso.String())
+	lote.Queue(`SELECT extract(hour FROM em AT TIME ZONE $2)::int, count(*)
+		FROM cliques WHERE link_id = $1 AND NOT bot GROUP BY 1 ORDER BY 1`, linkID, fuso.String())
 	lote.Queue(`SELECT count(*) FROM cliques WHERE link_id = $1 AND bot`, linkID)
 	for _, rk := range rankings {
 		// A coluna vem da lista fixa acima, nunca do pedido: não há como injetar SQL por aqui.
@@ -62,6 +71,9 @@ func (r RepositorioPostgres) Estatisticas(ctx context.Context, linkID int64) (Es
 	defer resultados.Close()
 	var err error
 	if e.PorDia, err = colher[Dia](resultados); err != nil {
+		return Estatisticas{}, err
+	}
+	if e.PorHora, err = colher[Hora](resultados); err != nil {
 		return Estatisticas{}, err
 	}
 	if err := resultados.QueryRow().Scan(&e.Bots); err != nil {

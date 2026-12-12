@@ -18,12 +18,14 @@ export type InfoLink = {
 
 export type Contagem = { nome: string; cliques: number };
 export type Dia = { dia: string; cliques: number; visitantes: number };
+export type Hora = { hora: number; cliques: number };
 
 export type Estatisticas = {
   cliques: number;
   visitantes: number;
   bots: number;
   por_dia: Dia[] | null;
+  por_hora: Hora[] | null;
   paises: Contagem[] | null;
   estados: Contagem[] | null;
   dispositivos: Contagem[] | null;

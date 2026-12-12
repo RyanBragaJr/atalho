@@ -122,6 +122,7 @@ func TestEstatisticasPostgres(t *testing.T) {
 			{ontem.Format(time.DateOnly), 1, 1},
 			{hoje.Format(time.DateOnly), 3, 2},
 		},
+		PorHora:      []Hora{{12, 4}}, // todos ao meio-dia de Brasília; o robô não entra
 		Paises:       []Contagem{{"BR", 3}, {"US", 1}},
 		Estados:      []Contagem{{"São Paulo, BR", 3}, {"California, US", 1}},
 		Dispositivos: []Contagem{{"celular", 2}, {"computador", 2}}, // empate: ordem alfabética

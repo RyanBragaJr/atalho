@@ -48,6 +48,8 @@ func rodar() error {
 	return nil
 }
 
+var brasilia = time.FixedZone("Brasília", -3*60*60) // sem horário de verão desde 2019: -3h o ano todo
+
 // Repetir um valor numa lista o deixa mais provável: a maioria dos cliques vem de São Paulo e de celular.
 var (
 	estados      = []string{"São Paulo", "São Paulo", "São Paulo", "Rio de Janeiro", "Rio de Janeiro", "Minas Gerais", "Paraná", "Rio Grande do Sul", "Bahia", "Pernambuco"}
@@ -60,7 +62,7 @@ var (
 func ficticio(linkID int64) links.CliqueAnonimo {
 	c := links.CliqueAnonimo{
 		LinkID:      linkID,
-		Em:          time.Now().Add(-rand.N(30 * 24 * time.Hour)),
+		Em:          horaSorteada(),
 		Pais:        "BR",
 		Estado:      sortear(estados),
 		Dispositivo: sortear(dispositivos),
@@ -76,3 +78,17 @@ func ficticio(linkID int64) links.CliqueAnonimo {
 }
 
 func sortear(opcoes []string) string { return opcoes[rand.N(len(opcoes))] }
+
+// Peso de 0 a 10 de cada hora do dia (horário de Brasília): pouca gente de madrugada, picos no almoço e à noite.
+var pesoDaHora = [24]int{2, 1, 1, 1, 1, 1, 2, 3, 4, 5, 5, 6, 8, 8, 6, 5, 5, 6, 7, 9, 10, 10, 7, 4}
+
+// horaSorteada sorteia um momento dos últimos 30 dias e o aceita com a chance do peso da hora dele.
+// Assim nunca sai uma data no futuro, e as horas com peso maior aparecem mais.
+func horaSorteada() time.Time {
+	for {
+		em := time.Now().Add(-rand.N(30 * 24 * time.Hour))
+		if rand.N(10) < pesoDaHora[em.In(brasilia).Hour()] {
+			return em
+		}
+	}
+}

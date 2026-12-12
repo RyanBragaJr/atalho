@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { esquecerLink, guardarLink, lerLinks, marcarDesativado, restaurarLink, type MeuLink } from "./meusLinks";
-import { hojeEmSaoPaulo, nomeDoPais, preencherDias, situacao } from "./formatar";
+import {
+  csvDosDias,
+  hojeEmSaoPaulo,
+  juntarPorNome,
+  nomeDaOrigem,
+  nomeDoPais,
+  porcento,
+  preencherDias,
+  situacao,
+  variacao,
+} from "./formatar";
 
 function armazemFalso() {
   const dados = new Map<string, string>();
@@ -89,4 +99,46 @@ describe("situação do link", () => {
 it("traduz o código do país", () => {
   expect(nomeDoPais("BR")).toBe("Brasil");
   expect(nomeDoPais("")).toBe("Desconhecido");
+});
+
+describe("números do painel", () => {
+  it("calcula a variação e não divide por zero", () => {
+    expect(variacao(112, 100)).toBeCloseTo(0.12);
+    expect(variacao(50, 100)).toBe(-0.5);
+    expect(variacao(10, 0)).toBeNull();
+  });
+
+  it("escreve a porcentagem sem mostrar 0% para quem tem clique", () => {
+    expect(porcento(1, 3)).toBe("33%");
+    expect(porcento(1, 500)).toBe("<1%");
+    expect(porcento(0, 10)).toBe("0%");
+  });
+
+  it("monta o CSV dos dias", () => {
+    expect(csvDosDias([{ dia: "2026-12-10", cliques: 5, visitantes: 3 }])).toBe("dia,cliques,visitantes\n2026-12-10,5,3");
+  });
+});
+
+describe("origens", () => {
+  it.each([
+    ["", "Direto ou app"],
+    ["l.instagram.com", "Instagram"],
+    ["t.co", "X (Twitter)"],
+    ["www.google.com.br", "Google"],
+    ["www.exemplo.com.br", "exemplo.com.br"],
+  ])("%j → %s", (host, nome) => {
+    expect(nomeDaOrigem(host)).toBe(nome);
+  });
+
+  it("junta as linhas que ganham o mesmo nome e reordena", () => {
+    const itens = [
+      { nome: "", cliques: 5 },
+      { nome: "l.instagram.com", cliques: 4 },
+      { nome: "www.instagram.com", cliques: 3 },
+    ];
+    expect(juntarPorNome(itens, nomeDaOrigem)).toEqual([
+      { nome: "Instagram", cliques: 7 },
+      { nome: "Direto ou app", cliques: 5 },
+    ]);
+  });
 });

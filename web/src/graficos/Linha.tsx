@@ -13,7 +13,8 @@ const SERIES = [
   { chave: "visitantes", nome: "Visitantes", cor: "var(--serie-2)" },
 ] as const;
 
-export function Linha({ dias }: { dias: Dia[] }) {
+/** `pico` é o índice do dia com mais cliques, marcado com um anel. */
+export function Linha({ dias, pico }: { dias: Dia[]; pico?: number }) {
   const [ativo, setAtivo] = useState<number | null>(null);
   const n = dias.length;
   // No mínimo 4: com 1 clique, o eixo seria 0; 0,25; 0,5... e clique não vem em pedaços
@@ -22,6 +23,8 @@ export function Linha({ dias }: { dias: Dia[] }) {
   const yDe = (valor: number) => ALTURA - (valor / topoFinal) * ALTURA;
   const diaAtivo = ativo !== null ? dias[ativo] : null;
   const total = dias.reduce((soma, d) => soma + d.cliques, 0);
+  // Uns 4 ou 5 rótulos em qualquer período, contados de hoje para trás e, a partir de 30 dias, em semanas cheias
+  const passo = n <= 7 ? 2 : 7 * Math.ceil(n / 35);
 
   return (
     <div className="fluxo" style={{ "--n": n } as CSSProperties}>
@@ -50,6 +53,13 @@ export function Linha({ dias }: { dias: Dia[] }) {
             );
           })}
         </svg>
+
+        {pico !== undefined && (
+          <span
+            className="ponto-ativo ponto-pico"
+            style={{ "--x": `${((pico + 0.5) / n) * 100}%`, "--y": `${(dias[pico].cliques / topoFinal) * 100}%`, "--cor": "var(--serie-1)" } as CSSProperties}
+          />
+        )}
 
         {diaAtivo && ativo !== null && (
           <>
@@ -87,8 +97,7 @@ export function Linha({ dias }: { dias: Dia[] }) {
 
       <div className="eixo-x" aria-hidden="true">
         {dias.map((d, i) => (
-          // Um rótulo por semana, contando de hoje para trás, para os nomes não se atropelarem
-          <span key={d.dia}>{(n - 1 - i) % 7 === 0 ? diaCurto(d.dia) : ""}</span>
+          <span key={d.dia}>{(n - 1 - i) % passo === 0 ? diaCurto(d.dia) : ""}</span>
         ))}
       </div>
     </div>

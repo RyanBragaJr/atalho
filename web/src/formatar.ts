@@ -1,4 +1,4 @@
-import type { Dia } from "./api";
+import type { Contagem, Dia } from "./api";
 
 const FUSO = "America/Sao_Paulo"; // o mesmo fuso que o Go usa para separar os dias
 
@@ -33,6 +33,19 @@ export const dataHora = (iso: string) =>
 
 export const numero = (valor: number) => new Intl.NumberFormat("pt-BR").format(valor);
 
+/** 0,4% vira "<1%", para um item pequeno não parecer zero. */
+export function porcento(parte: number, total: number) {
+  const valor = (parte / total) * 100;
+  return valor > 0 && valor < 1 ? "<1%" : `${Math.round(valor)}%`;
+}
+
+/** Quanto o período mudou em relação ao anterior: 0,12 é 12% a mais. Sem cliques antes, não há base para comparar. */
+export const variacao = (atual: number, anterior: number) => (anterior === 0 ? null : (atual - anterior) / anterior);
+
+/** Os dias em CSV, para abrir numa planilha. */
+export const csvDosDias = (dias: Dia[]) =>
+  ["dia,cliques,visitantes", ...dias.map((d) => `${d.dia},${d.cliques},${d.visitantes}`)].join("\n");
+
 /** Situação do link em palavras: "Ativo", "Expira em 3 dias", "Expirou", "Desativado". */
 export function situacao(link: { expira_em: string | null; desativado?: boolean; ativo?: boolean }, agora = new Date()) {
   if (link.desativado || link.ativo === false) {
@@ -57,4 +70,39 @@ export function nomeDoPais(codigo: string) {
   } catch {
     return codigo;
   }
+}
+
+const SITES: Record<string, string> = {
+  "instagram.com": "Instagram",
+  "facebook.com": "Facebook",
+  "t.co": "X (Twitter)",
+  "x.com": "X (Twitter)",
+  "twitter.com": "X (Twitter)",
+  "google.com": "Google",
+  "google.com.br": "Google",
+  "bing.com": "Bing",
+  "linkedin.com": "LinkedIn",
+  "lnkd.in": "LinkedIn",
+  "youtube.com": "YouTube",
+  "tiktok.com": "TikTok",
+  "whatsapp.com": "WhatsApp",
+  "reddit.com": "Reddit",
+  "github.com": "GitHub",
+};
+
+/** "l.instagram.com" vira "Instagram"; um site fora da lista só perde o "www.". Vazio é quem digitou o link ou veio de um app. */
+export function nomeDaOrigem(host: string) {
+  if (!host) return "Direto ou app";
+  const dominio = host.replace(/^(www|l|lm|m|web|out)\./, "");
+  return SITES[dominio] ?? dominio;
+}
+
+/** Junta as linhas que ganham o mesmo nome (l.instagram.com e www.instagram.com são "Instagram") e põe a maior em cima. */
+export function juntarPorNome(itens: Contagem[], nome: (bruto: string) => string): Contagem[] {
+  const somas = new Map<string, number>();
+  for (const item of itens) {
+    const chave = nome(item.nome);
+    somas.set(chave, (somas.get(chave) ?? 0) + item.cliques);
+  }
+  return [...somas].map(([chave, cliques]) => ({ nome: chave, cliques })).sort((a, b) => b.cliques - a.cliques);
 }
