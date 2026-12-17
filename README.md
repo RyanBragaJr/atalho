@@ -2,7 +2,7 @@
 
 Encurtador de URL com analytics, escrito em Go, com a interface em React embutida no próprio binário. Cria o link curto, redireciona com cache e mostra de onde vêm os cliques sem guardar o IP de quem clicou. Não há conta: quem cria o link recebe um token, que fica no navegador e abre o painel.
 
-![Painel de um link: período de 7, 30 ou 90 dias com a variação, cliques por dia, aparelhos, horário de pico, origens, países, estados e navegadores](docs/painel.png)
+![Painel de um link: cliques e visitantes por dia em 7, 30 ou 90 dias com a variação, aparelhos, cliques por origem, país, estado e navegador, e horário de pico](docs/painel.png)
 
 <table>
   <tr>
