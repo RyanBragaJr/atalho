@@ -11,7 +11,7 @@ export function Horas({ horas }: { horas: Hora[] }) {
   const pico = valores.indexOf(Math.max(...valores));
 
   return (
-    <section className="cartao bloco bloco-grafico">
+    <section className="cartao bloco bloco-horas">
       <div>
         <h2>Horário de pico</h2>
         <p className="nota">

@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from "react";
 
 import type { Dia } from "../api";
 import { diaCurto, numero } from "../formatar";
-import { caminhoSuave, escalaBonita } from "./curvas";
+import { caminhoSuave, escalaBonita, separarUltimoTrecho } from "./curvas";
 
 const LARGURA = 600;
 const ALTURA = 200;
@@ -42,13 +42,25 @@ export function Linha({ dias, pico }: { dias: Dia[]; pico?: number }) {
           <span key={marca} className="linha-grade" style={{ "--pos": `${(marca / topoFinal) * 100}%` } as CSSProperties} />
         ))}
 
-        <svg viewBox={`0 0 ${LARGURA} ${ALTURA}`} preserveAspectRatio="none" aria-hidden="true">
+        <svg className="desenho" viewBox={`0 0 ${LARGURA} ${ALTURA}`} preserveAspectRatio="none" aria-hidden="true">
           {SERIES.map((serie) => {
-            const linha = caminhoSuave(dias.map((d, i) => ({ x: xDe(i), y: yDe(d[serie.chave]) })));
+            const pontos = dias.map((d, i) => ({ x: xDe(i), y: yDe(d[serie.chave]) }));
+            const linha = caminhoSuave(pontos);
+            // Hoje ainda não acabou: o último trecho vai tracejado, para a descida do fim não parecer queda de verdade
+            const [ateOntem, hoje] = separarUltimoTrecho(linha, pontos[n - 2] ?? pontos[0]);
+            const traco = {
+              fill: "none",
+              stroke: serie.cor,
+              strokeWidth: 2,
+              strokeLinecap: "round",
+              strokeLinejoin: "round",
+              vectorEffect: "non-scaling-stroke",
+            } as const;
             return (
               <g key={serie.chave}>
                 <path d={`${linha} L${xDe(n - 1)},${ALTURA} L${xDe(0)},${ALTURA} Z`} fill={serie.cor} opacity="0.1" />
-                <path d={linha} fill="none" stroke={serie.cor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                <path d={ateOntem} {...traco} />
+                {hoje && <path d={hoje} {...traco} strokeDasharray="4 6" />}
               </g>
             );
           })}
@@ -75,7 +87,10 @@ export function Linha({ dias, pico }: { dias: Dia[]; pico?: number }) {
               className="dica-grafico"
               style={(ativo < n / 2 ? { left: `calc(${((ativo + 1) / n) * 100}% + 4px)` } : { right: `calc(${((n - ativo) / n) * 100}% + 4px)` }) as CSSProperties}
             >
-              <strong className="dica-titulo">{diaCurto(diaAtivo.dia)}</strong>
+              <strong className="dica-titulo">
+                {diaCurto(diaAtivo.dia)}
+                {ativo === n - 1 && " · até agora"}
+              </strong>
               {SERIES.map((serie) => (
                 <span key={serie.chave} className="dica-linha">
                   <i style={{ background: serie.cor }} />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { caminhoSuave, separarUltimoTrecho } from "./graficos/curvas";
 import { esquecerLink, guardarLink, lerLinks, marcarDesativado, restaurarLink, type MeuLink } from "./meusLinks";
 import {
   csvDosDias,
@@ -140,5 +141,23 @@ describe("origens", () => {
       { nome: "Instagram", cliques: 7 },
       { nome: "Direto ou app", cliques: 5 },
     ]);
+  });
+});
+
+describe("curva do gráfico", () => {
+  it("separa o trecho de hoje sem perder nem repetir nenhum pedaço", () => {
+    const pontos = [
+      { x: 0, y: 10 },
+      { x: 10, y: 5 },
+      { x: 20, y: 8 },
+    ];
+    const inteira = caminhoSuave(pontos);
+    const [ateOntem, hoje] = separarUltimoTrecho(inteira, pontos[1]);
+    expect(hoje.startsWith("M10,5 C")).toBe(true);
+    expect(ateOntem + hoje.slice("M10,5".length)).toBe(inteira);
+  });
+
+  it("sem trecho para separar, devolve a curva inteira", () => {
+    expect(separarUltimoTrecho("M0,0", { x: 0, y: 0 })).toEqual(["M0,0", ""]);
   });
 });

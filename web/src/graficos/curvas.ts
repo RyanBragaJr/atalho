@@ -49,6 +49,16 @@ export function caminhoSuave(pontos: Ponto[]): string {
   return caminho;
 }
 
+/**
+ * Separa o último trecho da curva (hoje, que ainda não acabou) para desenhá-lo tracejado.
+ * As tangentes vêm da curva inteira, então as duas partes se encontram sem quina.
+ */
+export function separarUltimoTrecho(caminho: string, penultimo: Ponto): [string, string] {
+  const corte = caminho.lastIndexOf(" C");
+  if (corte < 0) return [caminho, ""];
+  return [caminho.slice(0, corte), `M${penultimo.x},${penultimo.y}${caminho.slice(corte)}`];
+}
+
 /** Escolhe um topo "redondo" para o eixo (6 mil em vez de 5.050) e as marcas até ele. */
 export function escalaBonita(maximo: number, quantidade = 4) {
   if (maximo <= 0) return { topo: 1000, marcas: [0, 250, 500, 750, 1000] };

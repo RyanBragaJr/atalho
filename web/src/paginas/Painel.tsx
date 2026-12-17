@@ -17,8 +17,7 @@ import {
 } from "../formatar";
 import { Horas } from "../graficos/Horas";
 import { Linha } from "../graficos/Linha";
-import { Mini } from "../graficos/Mini";
-import { Ranking } from "../graficos/Ranking";
+import { Rankings } from "../graficos/Ranking";
 import { Rosca } from "../graficos/Rosca";
 import { acharLink, marcarDesativado } from "../meusLinks";
 import { Link } from "../Link";
@@ -99,7 +98,7 @@ export function Painel({ codigo }: { codigo: string }) {
         Criado em {dataHora(info.criado_em)} · {info.expira_em ? `Validade: ${dataHora(info.expira_em)}` : "Sem validade"}
       </p>
       <div className="acoes">
-        <BotaoCopiar texto={meu.link_curto} />
+        <BotaoCopiar texto={meu.link_curto} className="botao botao-principal" />
         <Link href={`/${codigo}+`} className="botao">
           Prévia
         </Link>
@@ -134,7 +133,6 @@ export function Painel({ codigo }: { codigo: string }) {
           {estatisticas.bots > 0 && (
             <p className="nota">{numero(estatisticas.bots)} acessos de robôs (prévias do WhatsApp, buscadores...) já foram ignorados.</p>
           )}
-          {estado.ativo && <BotaoCopiar texto={meu.link_curto} className="botao botao-principal" />}
         </section>
       </>
     );
@@ -165,92 +163,80 @@ export function Painel({ codigo }: { codigo: string }) {
     <>
       {cabecalho}
 
-      <div className="barra-periodo">
-        <fieldset className="periodo">
-          <legend className="rotulo">Período</legend>
-          <div className="segmentos">
-            {PERIODOS.map((p) => (
-              <label key={p}>
-                <input type="radio" name="periodo" checked={periodo === p} onChange={() => setPeriodo(p)} />
-                <span>{p} dias</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <p className="nota">
-          {comparar
-            ? `Variação contra os ${periodo} dias anteriores`
-            : `A variação aparece quando o link tiver mais de ${periodo * 2} dias`}
-        </p>
-        <a
-          className="botao"
-          href={`data:text/csv;charset=utf-8,${encodeURIComponent(csvDosDias(atuais))}`}
-          download={`atalho-${codigo}-${periodo}-dias.csv`}
-        >
-          Baixar CSV
-        </a>
-      </div>
-
-      <section className="numeros" aria-label="Resumo do período">
-        {CARTOES.map((c) => {
-          const valor = somar(atuais, c.chave);
-          const mudanca = comparar ? variacao(valor, somar(anteriores, c.chave)) : null;
-          const pontos = mudanca === null ? 0 : Math.round(mudanca * 100);
-          return (
-            <div key={c.chave} className="cartao numero">
-              <span>{c.nome}</span>
-              <div className="valor">
-                <strong>{numero(valor)}</strong>
-                {mudanca !== null && (
-                  <em className={`tendencia ${pontos > 0 ? "sobe" : pontos < 0 ? "desce" : ""}`}>
-                    {pontos > 0 ? "+" : pontos < 0 ? "−" : ""}
-                    {Math.abs(pontos)}%
-                  </em>
-                )}
-              </div>
-              {c.nota && <small>{c.nota}</small>}
-              <Mini valores={atuais.map((d) => d[c.chave])} cor={c.cor} />
-            </div>
-          );
-        })}
-        <div className="cartao numero numero-robos">
-          <span>Robôs ignorados</span>
-          <strong>{numero(estatisticas.bots)}</strong>
-          <small>desde a criação: prévias do WhatsApp, buscadores...</small>
-        </div>
-      </section>
-
-      <section className="cartao bloco">
+      {/* O bloco que manda na página: o período, os dois totais (que também são a legenda) e o gráfico */}
+      <section className="cartao bloco bloco-principal" aria-labelledby="titulo-periodo">
         <div className="bloco-titulo">
-          <div>
-            <h2>Cliques por dia</h2>
-            {melhorDia && (
-              <p className="nota">
-                Melhor dia: {diaCurto(melhorDia.dia)}, com {numero(melhorDia.cliques)} cliques
-              </p>
-            )}
-          </div>
-          <ul className="legenda-series">
-            <li>
-              <i className="serie-1" />
-              Cliques
-            </li>
-            <li>
-              <i className="serie-2" />
-              Visitantes
-            </li>
-          </ul>
+          <h2 id="titulo-periodo">Cliques por dia</h2>
+          <fieldset className="periodo">
+            <legend className="so-leitor">Período</legend>
+            <div className="segmentos">
+              {PERIODOS.map((p) => (
+                <label key={p}>
+                  <input type="radio" name="periodo" checked={periodo === p} onChange={() => setPeriodo(p)} />
+                  <span>{p} dias</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </div>
-        <Linha dias={atuais} pico={melhorDia ? pico : undefined} />
+
+        <ul className="totais" aria-label={`Totais dos últimos ${periodo} dias`}>
+          {CARTOES.map((c) => {
+            const valor = somar(atuais, c.chave);
+            const mudanca = comparar ? variacao(valor, somar(anteriores, c.chave)) : null;
+            const pontos = mudanca === null ? 0 : Math.round(mudanca * 100);
+            return (
+              <li key={c.chave}>
+                <span className="serie-nome">
+                  <i style={{ background: c.cor }} />
+                  {c.nome}
+                </span>
+                <span className="total-valor">
+                  <strong>{numero(valor)}</strong>
+                  {mudanca !== null && (
+                    <em className={`tendencia ${pontos > 0 ? "sobe" : pontos < 0 ? "desce" : ""}`}>
+                      {pontos > 0 ? "+" : pontos < 0 ? "−" : ""}
+                      {Math.abs(pontos)}%
+                    </em>
+                  )}
+                </span>
+                {c.nota && <small>{c.nota}</small>}
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* A chave refaz o gráfico ao trocar o período, e ele se desenha de novo */}
+        <Linha key={periodo} dias={atuais} pico={melhorDia ? pico : undefined} />
+
+        <div className="rodape-bloco">
+          <p className="nota">
+            {melhorDia && `Melhor dia: ${diaCurto(melhorDia.dia)}, com ${numero(melhorDia.cliques)} cliques. `}
+            {comparar
+              ? `Variação contra os ${periodo} dias anteriores. `
+              : `A variação aparece quando o link tiver mais de ${periodo * 2} dias. `}
+            O trecho tracejado é hoje, que ainda não acabou.
+          </p>
+          <a
+            className="botao"
+            href={`data:text/csv;charset=utf-8,${encodeURIComponent(csvDosDias(atuais))}`}
+            download={`atalho-${codigo}-${periodo}-dias.csv`}
+          >
+            Baixar CSV
+          </a>
+        </div>
       </section>
 
       <div className="titulo-secao">
         <h2>Desde a criação</h2>
-        <p className="nota">{numero(estatisticas.cliques)} cliques no total</p>
+        <p className="nota">
+          {numero(estatisticas.cliques)} cliques no total · {numero(estatisticas.bots)} acessos de robôs ignorados (prévias do
+          WhatsApp, buscadores...)
+        </p>
       </div>
 
-      <div className="grade-blocos">
-        <section className="cartao bloco bloco-grafico">
+      <div className="grade-criacao">
+        <section className="cartao bloco bloco-dispositivos">
           <h2>Dispositivos</h2>
           <div className="dispositivos">
             <Rosca
@@ -276,16 +262,16 @@ export function Painel({ codigo }: { codigo: string }) {
             </ul>
           </div>
         </section>
-        <Horas horas={estatisticas.por_hora ?? []} />
-        <Ranking titulo="De onde vieram" itens={estatisticas.origens} nome={nomeDaOrigem} total={estatisticas.cliques} />
-        <Ranking titulo="Países" itens={estatisticas.paises} nome={nomeDoPais} total={estatisticas.cliques} />
-        <Ranking titulo="Estados" itens={estatisticas.estados} nome={semNome("Desconhecido")} total={estatisticas.cliques} />
-        <Ranking
-          titulo="Navegadores"
-          itens={estatisticas.navegadores}
-          nome={(n) => (n === "outro" ? "Outro" : n)}
+        <Rankings
           total={estatisticas.cliques}
+          abas={[
+            { titulo: "Origem", itens: estatisticas.origens, nome: nomeDaOrigem },
+            { titulo: "País", itens: estatisticas.paises, nome: nomeDoPais },
+            { titulo: "Estado", itens: estatisticas.estados, nome: semNome("Desconhecido") },
+            { titulo: "Navegador", itens: estatisticas.navegadores, nome: (n) => (n === "outro" ? "Outro" : n) },
+          ]}
         />
+        <Horas horas={estatisticas.por_hora ?? []} />
       </div>
 
       <p className="creditos">

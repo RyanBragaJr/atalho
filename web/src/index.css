@@ -8,16 +8,18 @@
   --borda-forte: rgba(255, 255, 255, 0.16);
   --texto: #f1f5f9;
   --texto-suave: #a3b3c7;
-  --texto-fraco: #7488a1;
+  --texto-fraco: #7f93ab; /* 4,5:1 no cartão: o mínimo para texto pequeno */
   --destaque: #52d6b4;
   --destaque-texto: #062a22;
   --destaque-suave: rgba(82, 214, 180, 0.12);
   --vermelho: #ff7a70;
   --vermelho-suave: rgba(255, 122, 112, 0.12);
-  --serie-1: #52d6b4;
-  --serie-2: #7aa7ff;
-  --serie-3: #f2c14e;
-  --serie-4: #8a9bb0;
+  /* Cores dos gráficos: mesmos tons do tema, com o brilho da faixa para fundo escuro (OKLCH L 0,48–0,67).
+     Conferidas no validador da skill dataviz: separáveis com daltonismo e 3:1 contra o cartão. */
+  --serie-1: #23aa8a;
+  --serie-2: #537bd9;
+  --serie-3: #c38824;
+  --serie-4: #9a53aa;
   --grade-grafico: rgba(255, 255, 255, 0.06);
   --linha-base: rgba(255, 255, 255, 0.14);
   --raio: 16px;
@@ -323,6 +325,21 @@ input {
   color: var(--texto-fraco);
 }
 
+/* Só para leitor de tela: some da tela, mas continua sendo lido */
+.so-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+::selection {
+  color: var(--texto);
+  background: rgba(82, 214, 180, 0.32);
+}
+
 .resultado,
 .previa {
   display: grid;
@@ -468,70 +485,82 @@ input {
   text-decoration: underline;
 }
 
-/* Período, a nota da variação e o CSV numa linha só; no celular, quebram */
-.barra-periodo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px 16px;
-}
-
-.barra-periodo .nota {
-  flex: 1;
-  min-width: 12rem;
-  padding-bottom: 10px;
+/* O bloco principal: título e período em cima, os totais (que são a legenda), o gráfico e o rodapé */
+.bloco-principal {
+  gap: 20px;
+  padding: 24px;
 }
 
 .periodo {
-  display: grid;
-  gap: 6px;
   padding: 0;
   border: 0;
 }
 
-.periodo legend {
-  margin-bottom: 6px;
-  padding: 0;
-}
-
 .periodo .segmentos {
   border: 1px solid var(--borda);
-  background: var(--superficie);
 }
 
-.numeros {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-
-/* No celular, cliques e visitantes lado a lado e os robôs embaixo, na largura toda */
-@media (max-width: 40rem) {
-  .numeros {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .numero-robos {
-    grid-column: 1 / -1;
-  }
-
-  .numero strong {
-    font-size: 1.6rem;
-  }
-}
-
-.numero {
+.totais {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 12px 48px;
+  padding: 0;
+  list-style: none;
 }
 
-.valor {
+.totais li {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.serie-nome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--texto-suave);
+}
+
+.serie-nome i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.total-valor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
+}
+
+.total-valor strong {
+  font-size: 2rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.totais small {
+  font-size: 0.78rem;
+  color: var(--texto-fraco);
+}
+
+.rodape-bloco {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--borda);
+}
+
+.rodape-bloco .nota {
+  flex: 1;
+  min-width: 16rem;
+  max-width: 62ch;
 }
 
 .tendencia {
@@ -555,31 +584,6 @@ input {
   background: var(--vermelho-suave);
 }
 
-/* A minilinha fica sempre no pé do cartão, mesmo quando o vizinho tem nota e este não */
-.mini {
-  width: 100%;
-  height: 32px;
-  margin-top: auto;
-  padding-top: 10px;
-  overflow: visible;
-}
-
-.numero span {
-  font-size: 0.85rem;
-  color: var(--texto-suave);
-}
-
-.numero strong {
-  font-size: 2rem;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-.numero small {
-  font-size: 0.78rem;
-  color: var(--texto-fraco);
-}
-
 .bloco {
   display: grid;
   align-content: start;
@@ -592,35 +596,6 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.legenda-series {
-  display: flex;
-  gap: 16px;
-  padding: 0;
-  font-size: 0.82rem;
-  color: var(--texto-suave);
-  list-style: none;
-}
-
-.legenda-series li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.legenda-series i {
-  width: 12px;
-  height: 3px;
-  border-radius: 2px;
-}
-
-.legenda-series .serie-1 {
-  background: var(--serie-1);
-}
-
-.legenda-series .serie-2 {
-  background: var(--serie-2);
 }
 
 .titulo-secao {
@@ -636,15 +611,131 @@ input {
   font-size: 1.25rem;
 }
 
-.grade-blocos {
+/* Desde a criação: a rosca em pé ao lado das abas (alturas parecidas) e o horário numa faixa larga embaixo.
+   A ordem das áreas é a mesma do código, então leitor de tela e teclado seguem a ordem da tela. */
+.grade-criacao {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "dispositivos rankings"
+    "horas horas";
   gap: 12px;
 }
 
-/* Título em cima e o gráfico centralizado no espaço que sobra, quando o cartão do lado é mais alto */
-.bloco-grafico {
+/* Título em cima e o conteúdo ocupando o que sobra, quando o cartão do lado é mais alto */
+.bloco-dispositivos,
+.rankings {
   grid-template-rows: auto 1fr;
+}
+
+.bloco-dispositivos {
+  grid-area: dispositivos;
+}
+
+.bloco-dispositivos .dispositivos {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.bloco-dispositivos .rosca {
+  width: 176px;
+}
+
+.bloco-dispositivos .legenda {
+  flex: none;
+  align-self: stretch;
+}
+
+.rankings {
+  grid-area: rankings;
+}
+
+.bloco-horas {
+  grid-area: horas;
+}
+
+@media (max-width: 44rem) {
+  .grade-criacao {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "dispositivos"
+      "rankings"
+      "horas";
+  }
+
+  /* Numa coluna só não há vizinho para igualar a altura: o cartão segue a lista da aba e não sobra buraco */
+  .paineis-abas > :not(.ativo) {
+    display: none;
+  }
+
+  .bloco-principal {
+    padding: 20px 16px;
+  }
+}
+
+.rankings-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* As abas têm a mesma cara do controle de período: um vocabulário só na página */
+.abas {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  background: var(--fundo);
+}
+
+.abas button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 550;
+  color: var(--texto-suave);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.abas button:hover {
+  color: var(--texto);
+}
+
+.abas [aria-selected="true"] {
+  color: var(--destaque-texto);
+  background: var(--destaque);
+}
+
+/* Os painéis ficam empilhados na mesma célula e só o da aba escolhida aparece */
+.paineis-abas {
+  display: grid;
+}
+
+.paineis-abas > * {
+  grid-area: 1 / 1;
+  border-radius: 8px;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.2s ease-out,
+    visibility 0.2s;
+}
+
+.paineis-abas > .ativo {
+  visibility: visible;
+  opacity: 1;
+}
+
+.paineis-abas > :focus-visible {
+  outline-offset: 6px;
 }
 
 .dispositivos {
@@ -674,7 +765,7 @@ input {
 
 .horas span {
   height: max(var(--altura), 2px);
-  border-radius: 3px 3px 0 0;
+  border-radius: 4px 4px 0 0;
   background: color-mix(in srgb, var(--serie-1) 35%, transparent);
   transition: background 0.15s;
 }
@@ -711,10 +802,10 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
-/* Ranking: a barra é um fundo que vai até a fração do primeiro colocado */
+/* Ranking: nome, número e porcentagem numa linha, e embaixo uma barra fina proporcional ao primeiro */
 .ranking {
   display: grid;
-  gap: 6px;
+  gap: 14px;
   padding: 0;
   list-style: none;
 }
@@ -722,12 +813,26 @@ input {
 .ranking li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 3.2em;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 10px;
-  border-radius: 8px;
+  align-items: baseline;
+  gap: 6px 12px;
   font-size: 0.9rem;
-  background: linear-gradient(90deg, var(--destaque-suave) var(--parte), transparent var(--parte));
+}
+
+.ranking-barra {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--superficie-2);
+}
+
+.ranking-barra::before {
+  content: "";
+  display: block;
+  width: var(--parte);
+  min-width: 4px;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--serie-1);
 }
 
 .ranking span {
@@ -876,6 +981,30 @@ input {
 .ponto-pico {
   background: var(--superficie);
   box-shadow: inset 0 0 0 2px var(--cor);
+  animation: aparecer 0.25s 0.45s ease-out backwards;
+}
+
+/* O gráfico se desenha da esquerda para a direita ao abrir e ao trocar de período.
+   "backwards": terminada a animação, o corte some e não come a borda da linha */
+.desenho {
+  animation: desenhar 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes desenhar {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes aparecer {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
 }
 
 .faixas {
